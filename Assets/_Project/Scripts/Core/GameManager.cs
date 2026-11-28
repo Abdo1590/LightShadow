@@ -346,6 +346,9 @@ namespace LightShadow.Core
         public bool EnemyHitPlayer()
         {
             if (respawning || escaped) return false;
+            // Nour is locked in a story conversation: a catch now would cut the chain.
+            // Report "survived" so the wraith retreats instead of freezing as if lethal.
+            if (LightShadow.Story.StoryDirector.ConversationActive) return true;
 
             PlayerHealth health = player != null ? player.GetComponentInChildren<PlayerHealth>() : null;
             if (health == null)
@@ -394,6 +397,7 @@ namespace LightShadow.Core
         public void CaughtPlayer()
         {
             if (respawning || escaped) return;
+            if (LightShadow.Story.StoryDirector.ConversationActive) return;
             respawning = true;
             if (quizUI != null) quizUI.Cancel(); // no post-mortem wrong answer
             GameEvents.RaisePlayerCaught();
@@ -468,6 +472,18 @@ namespace LightShadow.Core
         //   - gate powered: the gate and the dawn chase light up again
         //   - NOT restored: quiz answer history for the recap (per-run data),
         //     the Shadow's exact position/state (it restarts from patrol)
+        // Set by ApplyLoadedState (F5); CompleteRestore runs the escape once every
+        // SaveApplied subscriber (story flags, puzzles) has the restored state,
+        // so the ending is picked from the restored flags, not the old ones.
+        bool escapeAfterRestore;
+
+        public void CompleteRestore()
+        {
+            if (!escapeAfterRestore) return;
+            escapeAfterRestore = false;
+            Escape();
+        }
+
         public void ApplyLoadedState(SaveSystem.SaveData data)
         {
             if (data == null) return;
@@ -538,7 +554,7 @@ namespace LightShadow.Core
             {
                 Physics.SyncTransforms();
                 ExitGate exitGate = FindFirstObjectByType<ExitGate>();
-                if (exitGate != null && exitGate.Powered && exitGate.PlayerInsideEscapeZone()) Escape();
+                if (exitGate != null && exitGate.Powered && exitGate.PlayerInsideEscapeZone()) escapeAfterRestore = true;
             }
 
             if (hud != null) hud.RefreshObjectives();

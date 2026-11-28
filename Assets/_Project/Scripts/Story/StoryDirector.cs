@@ -24,6 +24,12 @@ namespace LightShadow.Story
     {
         public static StoryDirector Instance { get; private set; }
 
+        // True while a story conversation is live or a chained node is about to
+        // play. The player is input-locked then, so GameManager ignores enemy
+        // strikes: an interrupt would drop the rest of the chain for good.
+        public static bool ConversationActive => Instance != null && Instance.IsConversationLive;
+        bool IsConversationLive => current != null || chainScheduled;
+
         // The story's own input lock. Static so the static reset can free it.
         static InputLockToken storyLock;
 
@@ -59,6 +65,7 @@ namespace LightShadow.Story
         StoryState state = new StoryState();
         StoryNode current;
         float lastConversationEndedAt = -99f;
+        bool chainFuse;        // this conversation chain started from a fuse beat
         bool chainScheduled;   // a PlayAfterGap continuation is in flight
         bool endingDecided;
         string decidedEndingId = "";
@@ -257,6 +264,12 @@ namespace LightShadow.Story
             while (pending.Count > 0)
             {
                 (StoryTrigger trigger, int ordinal) = pending.Dequeue();
+                // During the dawn chase only the dawn beats and catches speak: a
+                // count beat (fuse, fragment, gate) landing mid-chase would play
+                // out of place and could set the confrontation flag. Dropped, not
+                // replayed: the dawn chase runs straight into the ending.
+                if (state.dawnActive && (trigger == StoryTrigger.FuseRestored
+                    || trigger == StoryTrigger.FragmentCollected || trigger == StoryTrigger.GatePowered)) continue;
                 StoryNode node = FindTriggeredNode(trigger, ordinal);
                 if (node != null)
                 {
@@ -317,6 +330,7 @@ namespace LightShadow.Story
             current = node;
             played.Add(node.nodeId);
             conversationVisited.Add(node.nodeId);
+            if (node.trigger == StoryTrigger.FuseRestored) chainFuse = true;
 
             if (!string.IsNullOrEmpty(node.onEnterEventHint)
                 && node.onEnterEventHint.IndexOf("Autosave", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -515,7 +529,10 @@ namespace LightShadow.Story
 
             // Fuse beats close with an autosave (fragment beats do not; audit 2.4) so a conversation never
             // half-survives a quit (D12).
-            if (node != null && node.trigger == StoryTrigger.FuseRestored)
+            // Linked nodes have trigger None, so the chain-level cause is tracked.
+            bool fuseChain = chainFuse || (node != null && node.trigger == StoryTrigger.FuseRestored);
+            chainFuse = false;
+            if (node != null && fuseChain)
             {
                 SaveSystem.Autosave();
             }
@@ -659,11 +676,19 @@ namespace LightShadow.Story
             chainScheduled = false;
             pending.Clear();
             conversationVisited.Clear();
+            chainFuse = false;
             current = null;
             OverlayStack.Release(ref storyLock);
             StopNarration();
             if (dialogueUI != null) dialogueUI.Hide();
             DeserializeState(data.storyJson);
+            // Saved before the opening beat: the scene-load queue was just cleared,
+            // so queue the intro again (it plays once per fresh run).
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == SceneNames.School && config != null
+                && !string.IsNullOrEmpty(config.actStartNodeId) && !played.Contains(config.actStartNodeId))
+            {
+                QueueTrigger(StoryTrigger.ActStart, 0);
+            }
             // Nothing on screen while a save is applied - the next trigger will
             // resume the graph from wherever the flags/played set stands.
         }
