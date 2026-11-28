@@ -14,7 +14,7 @@ namespace LightShadow.Gameplay
         public string fragmentName = "the pressed-flower bookmark";
 
         [TextArea(2, 4)]
-        public string fragmentText = "Between the pages, a jasmine flower. Mother pressed it the week I started school.";
+        public string fragmentText = "Card 1, tucked in a library book: \"What you learn is a lamp.\" Mama pressed a jasmine here the week I started school.";
 
         public QuestionCategory category = QuestionCategory.Science;
         public AudioClip pickupClip;
@@ -50,8 +50,13 @@ namespace LightShadow.Gameplay
             LightShadow.Platform.HapticsService.Light();
 
             GameManager gm = GameManager.Instance;
-            // The narrator reads the memory aloud when a voice is available.
-            StoryTeller.Speak(Localization.Tr(fragmentText));
+            // The recorded card reading plays when it exists (Resources/VOEG,
+            // id VO_<object name>, e.g. VO_Fragment_Bookmark); otherwise the
+            // card shows as a subtitle only (TTS is off, StoryTeller.TtsEnabled).
+            if (!VoiceoverPlayer.Play("VO_" + gameObject.name))
+            {
+                StoryTeller.Speak(Localization.Tr(fragmentText));
+            }
 
             // P3 inspect view: a 360 close-up of the fragment while the memory
             // plays; the quiz waits until the player closes it.
